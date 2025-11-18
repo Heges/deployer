@@ -1,0 +1,12 @@
+---
+project_name: ${PROJECT_NAME}
+service_name: ${PROJECT_NAME}.service
+dev_user: ${DEV_USER}
+deploy_user: ${DEPLOY_USER}
+postgres_password: ${PROJECT_POSTGRES_PASSWORD}
+root_folder: /var/
+releases_folder: /var/releases/
+application_root_folder: /var/www/
+deployed_modules_var: deployed_modules.txt
+user: user
+user_group: user

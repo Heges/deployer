@@ -1,0 +1,129 @@
+---
+- name: Создать releases каталог
+  file:
+    path: "{{ releases_folder }}"
+    state: directory
+    mode: '0755'
+  become: yes
+- name: Задать владельца и права для файлов в {{ releases_folder }}
+  file:
+    path: "{{ releases_folder }}"
+    owner: "{{ user }}"
+    group: "{{ user_group }}"
+    mode: '0777'
+    recurse: yes
+  become: yes
+- name: Найти все поддиректории в /var/www (глубина 1)
+  find:
+    paths: "{{ application_root_folder }}"
+    file_type: directory
+    depth: 1
+  register: found_dirs
+  become: yes
+
+- name: Сформировать переменную deployed_modules со списком имен модулей
+  set_fact:
+    deployed_modules: "{{ found_dirs.files | map(attribute='path') | map('basename') | list }}"
+
+- name: Сохранить список развернутых модулей в файл "{{ releases_folder }}{{ deployed_modules_var }}"
+  copy:
+    content: "{{ deployed_modules | join('\n') }}"
+    dest: "{{ releases_folder }}{{ deployed_modules_var }}"
+    mode: '0644'
+  become: yes
+
+- name: Проверить наличие файла со списком развернутых модулей
+  stat:
+    path: "{{ releases_folder }}{{ deployed_modules_var }}"
+  register: deployed_file
+  become: yes
+
+- name: Получить список развернутых модулей
+  command: cat "{{ releases_folder }}{{ deployed_modules_var }}"
+  register: deployed_modules
+  when: deployed_file.stat.exists
+  become: yes
+
+- name: Определить, развернут ли модуль {{ project_name }}
+  set_fact:
+    module_deployed: "{{ (deployed_modules.stdout_lines | default([])) | select('equalto', project_name) | list | length > 0 }}"
+  when: deployed_file.stat.exists
+
+- name: Вывести статус развернутости модуля
+  debug:
+    msg: "Модуль {{ project_name }} развернут: {{ module_deployed }}"
+  when: deployed_file.stat.exists
+ 
+- name: Создать локальный каталог для извлечения архива
+  file:
+    path: "/home/{{ deploy_user }}/{{ project_name }}"
+    state: directory
+    mode: '0755'
+  become: yes
+
+- name: Создать каталог /var/www/{{ project_name }}
+  file:
+    path: "/var/www/{{ project_name }}"
+    state: directory
+    mode: '0755'
+  become: yes
+
+- name: Извлечь tar-архив в каталог {{ project_name }}
+  unarchive:
+    src: "{{ role_path }}/files/{{ project_name }}.tar.gz"
+    dest: "/home/{{ deploy_user }}/{{ project_name }}"
+    remote_src: no
+  become: yes
+
+- name: Скопировать файл сервиса в /etc/systemd/system/
+  copy:
+    src: "{{ role_path }}/files/{{ service_name }}"
+    dest: "/etc/systemd/system/{{ service_name }}"
+    mode: '0644'
+    remote_src: no
+  become: yes
+
+- name: Скопировать файлы из /home/{{ deploy_user }}/{{ project_name }} в /var/www/{{ project_name }}
+  shell: cp -rf /home/{{ deploy_user }}/{{ project_name }}/* /var/www/{{ project_name }}/
+  args:
+    warn: false
+  become: yes
+
+- name: Удалить файлы appsettings.Production.json, appsettings.Development.json из /var/www/{{ project_name }}
+  shell: |
+    find /var/www/{{ project_name }} -type f \( -name "appsettings.Production.json" -o -name "appsettings.Development.json" \) -delete
+  args:
+    warn: false
+  become: yes
+
+- name: Задать владельца и права для файлов в /var/www/{{ project_name }}
+  file:
+    path: "/var/www/{{ project_name }}"
+    owner: "{{ user }}"
+    group: "{{ user_group }}"
+    mode: '0777'
+    recurse: yes
+  become: yes
+
+- name: Удалить временный каталог /home/{{ deploy_user }}/{{ project_name }}
+  file:
+    path: "/home/{{ deploy_user }}/{{ project_name }}"
+    state: absent
+  become: yes
+
+- name: Перезагрузить демоны systemd
+  systemd:
+    daemon_reload: yes
+  become: yes
+
+- name: Включить сервис {{ service_name }}
+  systemd:
+    name: "{{ service_name }}"
+    enabled: yes
+  become: yes
+
+- name: Перезапустить сервис {{ service_name }}
+  systemd:
+    name: "{{ service_name }}"
+    state: restarted
+  become: yes

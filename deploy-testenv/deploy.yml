@@ -1,0 +1,6 @@
+---
+- name: Деплой проекта
+  hosts: all
+  become: yes
+  roles:
+    - deploy
